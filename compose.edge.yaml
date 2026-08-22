@@ -26,6 +26,10 @@ services:
       # "subject does not qualify for certificate" crash-loop.
       ACME_EMAIL: ${ACME_EMAIL:?ACME_EMAIL is required (set it in .env and pass --env-file)}
       CLOUDFLARE_API_TOKEN: ${CLOUDFLARE_API_TOKEN:?CLOUDFLARE_API_TOKEN is required — the DNS-01 challenge for any wildcard cert needs it}
+      # Alternative DNS provider (README §3.1). Optional: unset unless a
+      # fragment uses `dns digitalocean`, and the image was built with that
+      # plugin. Empty is harmless — Caddy only reads it if a site asks for it.
+      DO_AUTH_TOKEN: ${DO_AUTH_TOKEN:-}
       # Deny-by-default: only a box whose app owns custom domains sets this.
       TLS_ASK_URL: ${TLS_ASK_URL:-http://127.0.0.1:1/deny}
     volumes:

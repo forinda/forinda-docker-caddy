@@ -66,11 +66,67 @@ that loses this volume and restarts repeatedly can lock itself out of
 issuance for a week. It is a named volume, so `docker compose down` keeps
 it; only `down -v` destroys it.
 
-Wildcards need the DNS-01 challenge, which is why this image is built with
-the Cloudflare plugin instead of using stock `caddy:2`. The token needs
-`Zone:DNS:Edit` on **every** zone a fragment requests a wildcard for — a
-token scoped to one zone fails at issuance for another, and the only
-symptom is a line in the edge's log.
+Wildcards need the DNS-01 challenge, which is why this image is built with a
+DNS plugin instead of using stock `caddy:2`. HTTP-01 cannot validate a
+wildcard, so the plugin is not optional for `*.` hosts.
+
+Only wildcards need it. Exact hosts and the on-demand catch-all for
+customer-supplied domains use HTTP-01/TLS-ALPN and no plugin.
+
+### 3.1 DNS provider — Cloudflare today, DigitalOcean if you move
+
+**We are on Cloudflare.** The token needs `Zone:DNS:Edit` on **every** zone a
+fragment requests a wildcard for — a token scoped to one zone fails at
+issuance for another, and the only symptom is a line in the edge's log.
+
+To use DigitalOcean DNS instead, change two things.
+
+`Dockerfile`:
+
+```dockerfile
+RUN xcaddy build --with github.com/caddy-dns/digitalocean
+```
+
+and the fragment:
+
+```caddy
+*.{$BASE_DOMAIN} {
+	tls {
+		dns digitalocean {env.DO_AUTH_TOKEN}
+	}
+	reverse_proxy app:3000
+}
+```
+
+Set `DO_AUTH_TOKEN` in `.env` and pass it through in `compose.edge.yaml`
+alongside `CLOUDFLARE_API_TOKEN`.
+
+**Both can live in one image**, with the provider chosen per site — useful
+while migrating, when one zone has moved and another has not:
+
+```dockerfile
+RUN xcaddy build \
+  --with github.com/caddy-dns/cloudflare \
+  --with github.com/caddy-dns/digitalocean
+```
+
+Verified: both directives adapt in a single build, resolving to
+`{"name":"cloudflare","api_token":…}` and
+`{"name":"digitalocean","auth_token":…}` respectively.
+
+**The catch worth knowing before you switch.** A Cloudflare token can be
+scoped to `Zone:DNS:Edit` on named zones and nothing else. A classic
+DigitalOcean personal access token is **account-wide** — the same token that
+edits DNS can also destroy droplets, volumes and snapshots. That token then
+sits in `.env` on an internet-facing box.
+
+If you move, check whether your DO account offers scoped/custom tokens and
+restrict it to DNS. If it does not, weigh that blast radius: it is a real
+downgrade from a per-zone Cloudflare token, not a formality.
+
+Whichever you use, the zone's **nameservers must actually point at that
+provider**. Moving the DNS records without moving the nameservers leaves
+DNS-01 writing TXT records nobody reads, and issuance times out.
 
 ## 4. Adding a product
 
