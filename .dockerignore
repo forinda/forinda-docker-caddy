@@ -1,0 +1,17 @@
+# The build context is this directory, but the image only needs the Dockerfile
+# — Caddyfile and conf.d are bind-mounted at runtime, not baked in, so they can
+# be edited and reloaded without a rebuild.
+#
+# Keeping the context small also keeps secrets out of it: .env is excluded here
+# as well as in .gitignore, so a stray local .env can never be sent to the
+# daemon or land in a layer.
+.git
+.github
+.gitignore
+.gitattributes
+.editorconfig
+.env
+.env.*
+!.env.example
+conf.d/
+*.md

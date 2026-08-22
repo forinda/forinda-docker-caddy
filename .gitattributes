@@ -1,0 +1,20 @@
+# Repo-wide line-ending policy. `core.autocrlf` is a per-developer setting and
+# does not travel with the repo — this does.
+#
+# It matters more here than in most repos: these files are mounted straight
+# into a container. A Caddyfile that picks up CRLF still parses, but a shell
+# fragment or an .env with CRLF fails in ways that read as a config error
+# rather than a line-ending one.
+* text=auto eol=lf
+
+# Caddy config — plain text, always LF, diffed normally.
+Caddyfile   text eol=lf
+*.caddy     text eol=lf
+
+# Anything that runs inside the container must be LF or the shebang breaks.
+Dockerfile  text eol=lf
+*.sh        text eol=lf
+
+*.png  binary
+*.jpg  binary
+*.ico  binary

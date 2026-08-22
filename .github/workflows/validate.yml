@@ -1,0 +1,100 @@
+# The config in this repo is mounted straight into a container that terminates
+# TLS for every product on a server. A syntax error here is a site outage, and
+# the only place it would otherwise surface is `docker compose up` on the box.
+#
+# `caddy reload` refuses a bad config and keeps the old one running, so a
+# mistake is not fatal in production — but it does mean a deploy silently
+# leaves the OLD routes serving while everything reports success. Catching it
+# here is the difference between a red PR and a confusing afternoon.
+name: validate
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+jobs:
+  caddy:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      # Builds with xcaddy, so this also proves the DNS plugin still resolves.
+      # A plugin that stops building against a new caddy base is otherwise
+      # discovered on the server, mid-deploy.
+      - name: Build the edge image
+        run: docker build -t edge-caddy .
+
+      # The repo carries no fragments — they are dropped into conf.d at deploy
+      # time by each app and are gitignored. So this validates the globals plus
+      # an EMPTY conf.d, which is exactly a freshly-provisioned box: it must
+      # come up rather than fail to parse on the import glob.
+      - name: Validate the Caddyfile
+        env:
+          ACME_EMAIL: ci@example.com
+          TLS_ASK_URL: http://127.0.0.1:1/deny
+        run: |
+          docker run --rm \
+            -v "$PWD/Caddyfile:/etc/caddy/Caddyfile:ro" \
+            -e ACME_EMAIL -e TLS_ASK_URL \
+            edge-caddy caddy validate --config /etc/caddy/Caddyfile
+
+      # A fragment is what an app will actually drop in. Validating one proves
+      # the globals and a real site block agree — including that the wildcard's
+      # DNS provider is present in the image, which is the failure that would
+      # otherwise appear only at certificate issuance.
+      #
+      # `caddy validate` PROVISIONS every module, it does not merely parse — so
+      # the Cloudflare DNS module runs its own token check and rejects an empty
+      # or short value. The dummy below is 40 characters because that is the
+      # shape the module accepts; it is not a real token and never reaches
+      # Cloudflare, since validation performs no network calls.
+      - name: Validate with a representative fragment
+        env:
+          ACME_EMAIL: ci@example.com
+          TLS_ASK_URL: http://app-api:3000/ask
+          CLOUDFLARE_API_TOKEN: 0000000000000000000000000000000000000000
+        run: |
+          mkdir -p /tmp/conf.d
+          cat > /tmp/conf.d/example.caddy <<'FRAGMENT'
+          app.example.com {
+          	reverse_proxy app-web:3000
+          }
+
+          *.example.com {
+          	tls {
+          		dns cloudflare {env.CLOUDFLARE_API_TOKEN}
+          	}
+          	reverse_proxy app-web:3000
+          }
+
+          :443 {
+          	tls {
+          		on_demand
+          	}
+          	reverse_proxy app-web:3000
+          }
+          FRAGMENT
+          docker run --rm \
+            -v "$PWD/Caddyfile:/etc/caddy/Caddyfile:ro" \
+            -v /tmp/conf.d:/etc/caddy/conf.d:ro \
+            -e ACME_EMAIL -e TLS_ASK_URL -e CLOUDFLARE_API_TOKEN \
+            edge-caddy caddy validate --config /etc/caddy/Caddyfile
+
+      # `caddy fmt --diff` exits 1 when the file is not canonically formatted.
+      # It indents with TABS; .editorconfig matches that, so a hand-edit cannot
+      # turn the next real change into a whitespace diff.
+      - name: Check formatting
+        run: |
+          docker run --rm -v "$PWD/Caddyfile:/etc/caddy/Caddyfile:ro" \
+            edge-caddy caddy fmt --diff /etc/caddy/Caddyfile
+
+  compose:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Validate compose
+        env:
+          ACME_EMAIL: ci@example.com
+          CLOUDFLARE_API_TOKEN: dummy
+        run: docker compose -f compose.edge.yaml config >/dev/null
