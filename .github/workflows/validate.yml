@@ -53,7 +53,11 @@ jobs:
         env:
           ACME_EMAIL: ci@example.com
           TLS_ASK_URL: http://app-api:3000/ask
-          CLOUDFLARE_API_TOKEN: 0000000000000000000000000000000000000000
+          # QUOTED, and not all-digits: YAML parsed an unquoted
+          # 0000…0 as the NUMBER 0, which reached Caddy as the token "0" and
+          # failed its length check. A CI run caught it; the shape is what the
+          # module wants, so keep it 40 alphanumeric characters.
+          CLOUDFLARE_API_TOKEN: 'ciDUMMYtokenNOTrealJUSTtheRIGHTshape0000'
         run: |
           mkdir -p /tmp/conf.d
           cat > /tmp/conf.d/example.caddy <<'FRAGMENT'
