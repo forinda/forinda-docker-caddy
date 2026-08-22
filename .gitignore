@@ -1,0 +1,8 @@
+# The real config: ACME email, Cloudflare token, TLS_ASK_URL. Never commit it.
+# This repository is PUBLIC.
+.env
+.env.*
+!.env.example
+
+# Route fragments are dropped here at deploy time by each app, not tracked.
+conf.d/*.caddy

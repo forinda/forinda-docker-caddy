@@ -1,0 +1,58 @@
+# The edge proxy for THIS SERVER. Independent of any app stack: it is brought
+# up once per box and outlives every app deploy.
+#
+# Apps do not run their own proxy. They join the `edge` network with a unique
+# alias and drop a fragment into ./conf.d — see docs/multi-app-edge.md.
+
+name: edge
+
+services:
+  caddy:
+    # Named deliberately: app deploys `docker exec edge-caddy caddy reload`
+    # after copying their fragment in. Unique across every stack on the box.
+    container_name: edge-caddy
+    image: forinda-edge-caddy
+    build:
+      context: .
+    restart: always
+    ports:
+      # Overridable so the edge can be proven on a spare port BEFORE it takes
+      # 80/443 off the old in-stack proxy. See README §2.
+      - '${EDGE_HTTP_PORT:-80}:80'
+      - '${EDGE_HTTPS_PORT:-443}:443'
+    environment:
+      # `${VAR:?msg}` — compose ABORTS with this message if the var is unset,
+      # instead of passing an empty value that Caddy turns into the opaque
+      # "subject does not qualify for certificate" crash-loop.
+      ACME_EMAIL: ${ACME_EMAIL:?ACME_EMAIL is required (set it in .env and pass --env-file)}
+      CLOUDFLARE_API_TOKEN: ${CLOUDFLARE_API_TOKEN:?CLOUDFLARE_API_TOKEN is required — the DNS-01 challenge for any wildcard cert needs it}
+      # Deny-by-default: only a box whose app owns custom domains sets this.
+      TLS_ASK_URL: ${TLS_ASK_URL:-http://127.0.0.1:1/deny}
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - ./conf.d:/etc/caddy/conf.d:ro
+      # Certificates and ACME account keys. Losing this volume means
+      # re-issuing every certificate — and CA rate limits are per account.
+      - caddy-data:/data
+      - caddy-config:/config
+    logging:
+      driver: json-file
+      options:
+        max-size: '10m'
+        max-file: '3'
+    networks: [edge]
+    deploy:
+      resources:
+        limits:
+          memory: 256m
+
+networks:
+  # Created once per server: `docker network create edge`. External so the
+  # edge and every app stack can be deployed and restarted independently.
+  edge:
+    name: edge
+    external: true
+
+volumes:
+  caddy-data:
+  caddy-config:
